@@ -20,4 +20,4 @@ param clusterAuthorizedIPRanges = '[array of IP ranges, like [\'168.196.25.0/24\
 
 param domainName = '[the value of DOMAIN_NAME_AKS_BASELINE (e.g. contoso.com)]'
 
-param gitOpsBootstrappingRepoHttpsUrl = 'https://github.com/mspnp/aks-baseline'
+param gitOpsBootstrappingRepoHttpsUrl = 'https://github.com/Azure/aks-baseline'
