@@ -952,8 +952,17 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
     podIdentityProfile: {
       enabled: false // Using Microsoft Entra Workload IDs for pod identities.
     }
+    // Upgrade model under NAP:
+    // - Cluster version upgrades stay manual (upgradeChannel: none) and use surge-based node pool upgrades.
+    //   Surge requires quota and subnet IP headroom per batch; 33% is the recommended starting point.
+    // - For NAP-provisioned user nodes, image updates run through NAP's own model rather than the NodeImage
+    //   channel: when a new image is available, NAP marks existing nodes as drifted and replaces them over time,
+    //   governed by the same disruption budgets as routine churn. The maintenance window below controls when NAP
+    //   picks up a new image but does not guarantee replacement happens inside it. By default NAP picks up the
+    //   latest image automatically, forcing pickup once a node's image is older than 90 days regardless of the
+    //   window. An explicit weekly window (>= 4h) keeps image pickup predictable.
     autoUpgradeProfile: {
-      nodeOSUpgradeChannel: 'NodeImage'
+      nodeOSUpgradeChannel: 'NodeImage' // Governs the fixed-size system pool; NAP user nodes follow NAP's continuous replacement model.
       upgradeChannel: 'none'
     }
     azureMonitorProfile: {
@@ -1075,6 +1084,8 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
   ]
 
   #disable-next-line BCP081
+  // Weekly maintenance window (>= 4h) that controls when NAP picks up a new node image.
+  // Replacement of drifted nodes is still governed by disruption budgets and may extend beyond the window.
   resource os_maintenanceConfigurations 'maintenanceConfigurations' = {
     name: 'aksManagedNodeOSUpgradeSchedule'
     properties: {
