@@ -107,13 +107,17 @@ spec:
       nodeSelector:
         agentpool: npuser01
 ---
+# PDB is load-bearing for NAP disruption decisions (consolidation, drift replacement).
+# NAP honors PDBs during voluntary disruption but not during forceful expiration.
+# minAvailable: 1 with replicas: 2 allows at least one voluntary eviction so node drains
+# aren't blocked, while still requiring one available replica at all times.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: aspnetapp-pdb
   namespace: a0008
 spec:
-  minAvailable: 2
+  minAvailable: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: aspnetapp
