@@ -6,6 +6,7 @@
 # AKSNodeClass for NAP-provisioned user nodes.
 # Azure-specific settings: image family, disk size, max pods, subnet, and resource tags.
 # Kubernetes labels and taints applied to provisioned nodes come from the NodePool template (see nodepool-user.yaml).
+# Note: the 'agentpool' label is restricted by AKS; use custom labels (e.g. 'pool') for workload selection.
 apiVersion: karpenter.azure.com/v1beta1
 kind: AKSNodeClass
 metadata:

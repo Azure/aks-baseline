@@ -111,8 +111,9 @@ spec:
           value: "http://*:8080"
       # This label is applied by the Karpenter NodePool template (cluster-manifests/node-auto-provisioning/nodepool-user.yaml),
       # not by a static AKS node pool. NAP-provisioned nodes carry it automatically.
+      # Note: 'agentpool' is restricted by the AKS CRD, so we use a custom 'pool' label instead.
       nodeSelector:
-        agentpool: npuser01
+        pool: user
       # Toleration for the workload=user:NoSchedule taint on NAP-provisioned nodes.
       # System workloads (Flux, CoreDNS, gateway proxy) do NOT carry this toleration and therefore
       # cannot schedule onto NAP nodes — they remain on the untainted system pool.

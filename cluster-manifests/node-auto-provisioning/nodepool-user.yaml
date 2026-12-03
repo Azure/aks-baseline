@@ -20,9 +20,10 @@ spec:
   template:
     metadata:
       # Labels applied to every NAP-provisioned node in this pool.
-      # Preserves the historical agentpool label so existing selectors and policies continue to match.
+      # Note: the 'agentpool' label is restricted by the AKS Karpenter CRD (auto-applied to VMSS pools),
+      # so a custom label is used for workload selection instead.
       labels:
-        agentpool: npuser01
+        pool: user
     spec:
       nodeClassRef:
         group: karpenter.azure.com
@@ -37,7 +38,8 @@ spec:
           effect: NoSchedule
       # Replace nodes by age to pick up image updates and security patches over time.
       # Expiration is a forceful disruption method and is not rate-limited by PDBs.
-      expireAfter: 30d
+      # Format: only s|m|h or Never (no 'd' suffix). 720h = 30 days.
+      expireAfter: 720h
       # Requirements constrain the parameters of provisioned nodes.
       # Combined with pod.spec.affinity.nodeAffinity rules at scheduling time.
       requirements:
