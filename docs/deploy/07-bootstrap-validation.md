@@ -21,18 +21,33 @@ GitOps allows a team to author Kubernetes manifest files, persist them in their 
    echo AKS_CLUSTER_NAME: $AKS_CLUSTER_NAME
    ```
 
-1. Validate there are no available image upgrades. As this AKS cluster was recently deployed, it's unlikely that new images are available. Only a race condition between publication of new available images and the deployment image fetch could result into a different state.
+1. Validate the system node pool has no available image upgrades. As this AKS cluster was recently deployed, it's unlikely that new images are available. Only a race condition between publication of new available images and the deployment image fetch could result into a different state.
 
    ```bash
-   az aks nodepool get-upgrades -n npuser01 --cluster-name $AKS_CLUSTER_NAME -g rg-bu0001a0008 && \
-   az aks nodepool show -n npuser01 --cluster-name $AKS_CLUSTER_NAME -g rg-bu0001a0008 --query nodeImageVersion
+   az aks nodepool get-upgrades -n npsystem --cluster-name $AKS_CLUSTER_NAME -g rg-bu0001a0008 && \
+   az aks nodepool show -n npsystem --cluster-name $AKS_CLUSTER_NAME -g rg-bu0001a0008 --query nodeImageVersion
    ```
 
    > AKS node image versions include a date-based version (for example, `AKSAzureLinux-V3gen2-202604.07.0`). To verify that no image upgrade is available, compare this `nodeImageVersion` with the `latestNodeImageVersion` returned by the preceding `az aks nodepool get-upgrades` command; the values should match.
 
-   > The AKS nodes are configured to receive weekly updates automatically which include security patches, kernel updates, and node images updates. The AKS cluster version won't be updated automatically since production clusters should be updated manually after testing in lower environments.
+   > The system node pool is fixed-size and receives weekly image updates automatically via the `NodeImage` channel. The AKS cluster version won't be updated automatically since production clusters should be updated manually after testing in lower environments.
 
-   > Node image updates are shipped on a weekly cadence by default. This AKS cluster is configured to have its maintenance window for node image updates every Tuesday at 9PM. If a node image is released outside of this maintenance window, the nodes will be updated on the next scheduled occurrence. For AKS nodes that require more frequent updates, consider changing the auto-upgrade channel to `SecurityPatch` and configuring a daily maintenance window.
+   > For NAP-provisioned user nodes, image updates run through NAP's own model rather than the `NodeImage` channel: when a new image is available, NAP marks existing nodes as drifted and replaces them over time, governed by disruption budgets. The weekly maintenance window (Tuesday 9PM) controls when NAP picks up a new image but doesn't guarantee replacement happens inside it. By default NAP forces pickup once a node's image is older than 90 days regardless of the window.
+
+1. Validate node auto-provisioning (NAP) is active and Karpenter NodePools are reconciled.
+
+   ```bash
+   # Confirm NAP CRDs are present
+   kubectl get crds | grep -E 'karpenter|aksnodeclass'
+
+   # Confirm the user NodePool is active and provisioning nodes as needed
+   kubectl get nodepools.karpenter.sh
+
+   # Check for any pending or failed node claims (should be empty on a healthy cluster)
+   kubectl get nodeclaims.karpenter.sh
+   ```
+
+   > NAP provisions user nodes on demand from pod requirements. On a freshly bootstrapped cluster with no pending pods, you may see zero NodeClaims — this is expected. Nodes appear as pods are scheduled.
 
 1. Open the tunnel to your AKS Cluster.
 
