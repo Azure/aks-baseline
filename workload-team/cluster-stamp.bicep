@@ -815,6 +815,9 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
   properties: {
     kubernetesVersion: kubernetesVersion
     dnsPrefix: uniqueString(subscription().subscriptionId, resourceGroup().id, clusterName)
+    // Node scaling model:
+    // - System node pool (npsystem): fixed-size with the cluster autoscaler. A predictable platform floor keeps IP planning, policy limits, and continuity controls stable.
+    // - User workloads: provisioned on demand by node auto-provisioning (NAP) from actual pod requirements, rather than pre-sized pools scaled by the cluster autoscaler.
     agentPoolProfiles: [
       {
         name: 'npsystem'
@@ -1010,6 +1013,9 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
       }
     }
     disableLocalAccounts: true
+    nodeAutoProvisioningProfile: {
+      enabled: true // Node auto-provisioning (NAP): provisions user nodes from pod requirements via Karpenter running in the managed control plane.
+    }
     securityProfile: {
       workloadIdentity: {
         enabled: true
