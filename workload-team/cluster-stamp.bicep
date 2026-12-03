@@ -848,32 +848,8 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
           'CriticalAddonsOnly=true:NoSchedule'
         ]
       }
-      {
-        name: 'npuser01'
-        count: 2
-        vmSize: 'Standard_D4d_v5'
-        osDiskSizeGB: 120
-        osDiskType: 'Ephemeral'
-        osType: 'Linux'
-        osSKU: 'AzureLinux'
-        minCount: 2
-        maxCount: 5
-        vnetSubnetID: targetVirtualNetwork::snetClusterNodes.id
-        enableAutoScaling: true
-        enableFIPS: false
-        enableEncryptionAtHost: false
-        type: 'VirtualMachineScaleSets'
-        mode: 'User'
-        scaleSetPriority: 'Regular'
-        scaleSetEvictionPolicy: 'Delete'
-        orchestratorVersion: kubernetesVersion
-        enableNodePublicIP: false
-        maxPods: 30
-        availabilityZones: ['auto']
-        upgradeSettings: {
-          maxSurge: '33%'
-        }
-      }
+      // No pre-sized user node pools. User workload capacity is provisioned on demand by node auto-provisioning (NAP)
+      // from Karpenter NodePool/AKSNodeClass resources in cluster-manifests/, driven by pod requests and limits.
     ]
     servicePrincipalProfile: {
       clientId: 'msi'
@@ -934,6 +910,7 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
       adminGroupObjectIDs: ((!isUsingAzureRBACasKubernetesRBAC) ? array(clusterAdminMicrosoftEntraGroupObjectId) : [])
       tenantID: k8sControlPlaneAuthorizationTenantId
     }
+    // The cluster autoscaler now governs the fixed-size system node pool only; user capacity is managed by NAP.
     autoScalerProfile: {
       'balance-similar-node-groups': 'false'
       expander: 'random'
