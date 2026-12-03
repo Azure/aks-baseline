@@ -816,8 +816,11 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
     kubernetesVersion: kubernetesVersion
     dnsPrefix: uniqueString(subscription().subscriptionId, resourceGroup().id, clusterName)
     // Node scaling model:
-    // - System node pool (npsystem): fixed-size with the cluster autoscaler. A predictable platform floor keeps IP planning, policy limits, and continuity controls stable.
-    // - User workloads: provisioned on demand by node auto-provisioning (NAP) from actual pod requirements, rather than pre-sized pools scaled by the cluster autoscaler.
+    // - System node pool (npsystem): fixed-size, no autoscaling. A predictable platform floor keeps IP planning,
+    //   policy limits, and continuity controls stable. NAP mode=Auto requires all agent pools to have
+    //   enableAutoScaling=false; the cluster autoscaler is not available when NAP is enabled.
+    // - User workloads: provisioned on demand by node auto-provisioning (NAP) from actual pod requirements,
+    //   via Karpenter NodePool/AKSNodeClass resources in cluster-manifests/.
     agentPoolProfiles: [
       {
         name: 'npsystem'
@@ -827,10 +830,8 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
         osDiskType: 'Ephemeral'
         osType: 'Linux'
         osSKU: 'AzureLinux' // Specify the `AzureLinux` OS SKU without a version suffix. AKS resolves an unsuffixed OS SKU to the most recent validated Azure Linux version for your cluster's Kubernetes version, so a major operating system upgrade arrives with your Kubernetes upgrade and requires no separate migration.
-        minCount: 3
-        maxCount: 4
         vnetSubnetID: targetVirtualNetwork::snetClusterNodes.id
-        enableAutoScaling: true
+        enableAutoScaling: false
         enableFIPS: false
         enableEncryptionAtHost: false
         type: 'VirtualMachineScaleSets'
@@ -921,26 +922,8 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
       adminGroupObjectIDs: ((!isUsingAzureRBACasKubernetesRBAC) ? array(clusterAdminMicrosoftEntraGroupObjectId) : [])
       tenantID: k8sControlPlaneAuthorizationTenantId
     }
-    // The cluster autoscaler now governs the fixed-size system node pool only; user capacity is managed by NAP.
-    autoScalerProfile: {
-      'balance-similar-node-groups': 'false'
-      expander: 'random'
-      'max-empty-bulk-delete': '10'
-      'max-graceful-termination-sec': '600'
-      'max-node-provision-time': '15m'
-      'max-total-unready-percentage': '45' // 3-node min cluster: ~2 nodes could be unready before scale-out triggers. During rolling upgrades with maxSurge='33%', this compounds the capacity gap. A lower threshold (e.g., 33%) would trigger scale-out sooner to refill lost capacity during rolling upgrades, at the cost of extra node provisioning and spend while nodes sit idle between upgrade batches.
-      'new-pod-scale-up-delay': '0s'
-      'ok-total-unready-count': '3'
-      'scale-down-delay-after-add': '10m'
-      'scale-down-delay-after-delete': '20s'
-      'scale-down-delay-after-failure': '3m'
-      'scale-down-unneeded-time': '10m'
-      'scale-down-unready-time': '20m'
-      'scale-down-utilization-threshold': '0.5'
-      'scan-interval': '10s'
-      'skip-nodes-with-local-storage': 'true'
-      'skip-nodes-with-system-pods': 'true'
-    }
+    // No autoScalerProfile: the cluster autoscaler is not available when nodeProvisioningProfile.mode is 'Auto'.
+    // All scaling (user workloads) is handled by NAP. The system pool is fixed-size.
     apiServerAccessProfile: {
       authorizedIPRanges: clusterAuthorizedIPRanges // IP authorized ranges can't be applied to the private API server endpoint, they only apply to the public API server.
       enablePrivateClusterPublicFQDN: false
@@ -1171,11 +1154,7 @@ resource mc_diagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01
     workspaceId: la.id
     logs: [
       {
-        category: 'cluster-autoscaler'
-        enabled: true // Still in use for the fixed-size system node pool.
-      }
-      {
-        category: 'karpenter-events' // Observability into NAP provisioning and disruption operations; enabled because user capacity is managed by node auto-provisioning.
+        category: 'karpenter-events' // Observability into NAP provisioning and disruption operations; the primary scaling mechanism for this cluster.
         enabled: true
       }
       {
