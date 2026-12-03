@@ -34,10 +34,17 @@ spec:
                 - aspnetapp
             topologyKey: "kubernetes.io/hostname"
         # The managed Envoy gateway proxy runs on the system node pool while workload
-        # pods target the user node pool. Because they can never share the same node,
+        # pods are NAP-provisioned onto user nodes. Because they can never share the same node,
         # zone-level affinity is the closest co-location achievable. Without this,
         # the scheduler may place workload pods in zones that have no proxy replica,
         # forcing every request through that path to cross availability zone boundaries.
+        #
+        # Caveat: preferred zone affinity alone doesn't reduce cross-zone traffic — it only biases
+        # placement. NAP provisions nodes based on pod requirements and per-pool capacity at provision
+        # time, so it doesn't guarantee that user nodes occupy the same zones as system-pool gateway
+        # replicas. Validate the actual zone distribution of nodes in both pools after deployment and
+        # again after scaling events or zone disruptions to confirm workload pods can be scheduled in
+        # zones where gateway replicas exist.
         podAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
           - weight: 100
