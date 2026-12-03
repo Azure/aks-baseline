@@ -1,0 +1,54 @@
+#  ------------------------------------------------------------
+#   Copyright (c) Microsoft Corporation.  All rights reserved.
+#   Licensed under the MIT License (MIT). See License.txt in the repo root #  for license information.
+#  ------------------------------------------------------------
+
+# Karpenter NodePool for user workloads, provisioned on demand by node auto-provisioning (NAP).
+# Pod requests and limits are the architectural input that drives node procurement:
+# NAP provisions nodes from actual pending pod requirements rather than pre-sized pools.
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: user
+spec:
+  # Disruption policy: controls when NAP consolidates underutilized nodes, replaces drifted nodes,
+  # or expires nodes by age. Voluntary disruption decisions (consolidation, drift) honor pod disruption
+  # budgets, which makes PDBs load-bearing for this pool. Expiration is forceful and not bounded by PDBs.
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 10m # Calibrate against actual traffic patterns; too-aggressive consolidation churns nodes without reducing cost.
+  template:
+    metadata:
+      # Labels applied to every NAP-provisioned node in this pool.
+      # Preserves the historical agentpool label so existing selectors and policies continue to match.
+      labels:
+        agentpool: npuser01
+    spec:
+      nodeClassRef:
+        group: karpenter.azure.com
+        kind: AKSNodeClass
+        name: user
+      # Replace nodes by age to pick up image updates and security patches over time.
+      # Expiration is a forceful disruption method and is not rate-limited by PDBs.
+      expireAfter: 30d
+      # Requirements constrain the parameters of provisioned nodes.
+      # Combined with pod.spec.affinity.nodeAffinity rules at scheduling time.
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: [amd64]
+        - key: kubernetes.io/os
+          operator: In
+          values: [linux]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: [on-demand]
+        # Constrain provisioning to D-series instance families (matches the former npuser01 Standard_D4d_v5).
+        # Unconstrained provisioning is flexible but harder to govern and cost-predict.
+        - key: karpenter.azure.com/sku-family
+          operator: In
+          values: [D]
+  # Per-pool resource limits: caps total provisioned capacity for this pool.
+  # Set cpu to 0 to allow unlimited provisioning (not recommended for a baseline).
+  limits:
+    cpu: 40

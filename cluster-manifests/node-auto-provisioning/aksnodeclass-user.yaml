@@ -1,0 +1,26 @@
+#  ------------------------------------------------------------
+#   Copyright (c) Microsoft Corporation.  All rights reserved.
+#   Licensed under the MIT License (MIT). See License.txt in the repo root #  for license information.
+#  ------------------------------------------------------------
+
+# AKSNodeClass for NAP-provisioned user nodes.
+# Azure-specific settings: image family, disk size, max pods, subnet, and resource tags.
+# Kubernetes labels and taints applied to provisioned nodes come from the NodePool template (see nodepool-user.yaml).
+apiVersion: karpenter.azure.com/v1beta1
+kind: AKSNodeClass
+metadata:
+  name: user
+spec:
+  # Image family: unsuffixed AzureLinux so AKS resolves the most recent validated version
+  # for the cluster's Kubernetes version; major OS upgrades arrive with Kubernetes upgrades.
+  imageFamily: AzureLinux
+  # OS disk size (was 120 GB on the former pre-sized npuser01 pool).
+  osDiskSizeGB: 120
+  # Max pods per node (matches the former npuser01 pool; overlay CNI default is 250, capped to 30 for parity).
+  maxPods: 30
+  # Azure resource tags applied to all VM instances created with this AKSNodeClass.
+  # Policies matching on Azure tags must use these values; a policy written for static pools
+  # may silently fail to match NAP-provisioned nodes if the selectors differ.
+  tags:
+    Business unit: BU0001
+    Application identifier: a0008
