@@ -1155,6 +1155,10 @@ resource mc_diagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01
     logs: [
       {
         category: 'cluster-autoscaler'
+        enabled: true // Still in use for the fixed-size system node pool.
+      }
+      {
+        category: 'karpenter-events' // Observability into NAP provisioning and disruption operations; enabled because user capacity is managed by node auto-provisioning.
         enabled: true
       }
       {
