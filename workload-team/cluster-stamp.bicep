@@ -893,15 +893,25 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
     }
     nodeResourceGroup: nodeResourceGroup.name
     enableRBAC: true
+    // Three distinct IP spaces in this architecture:
+    // 1. VNet/subnet space (spoke VNets): node IPs, API server private endpoint, private links.
+    // 2. Pod CIDR: pod IPs via Azure CNI Overlay; each node gets a /24 of this space.
+    // 3. Service CIDR: ClusterIP service addresses and the DNS service IP.
+    //
+    // NAP churn planning: with node auto-provisioning, user nodes turn over continuously (provisioning,
+    // consolidation, drift replacement). Replacement nodes exist alongside drained nodes during disruptions,
+    // so size pod and subnet address space for the PEAK concurrent node count, not the steady-state one.
+    // The system pool uses surge-based upgrades (no-surge is not supported on system pools), so its subnet
+    // must also carry surge headroom: with a 3-node minimum, reserve at least one extra IP per upgrade batch.
     networkProfile: {
       networkPlugin: 'azure' // Azure CNI for native pod IP address management
       networkPluginMode: 'overlay' // Overlay mode , pods get IPs from the PodCIDR, not subnet; enables full subnet utilization for node pools
-      podCidr: '192.168.0.0/16' // Must not overlap with VNet subnets or peer network ranges
+      podCidr: '192.168.0.0/16' // Must not overlap with VNet subnets or peer network ranges; a /16 yields ~250 node /24s, sized for peak concurrent nodes including temporary replacement nodes
       networkPolicy: 'azure' // Azure Network Policies (not Calico or upstream Kubernetes built-in)
       outboundType: 'userDefinedRouting' // NAT gateway via UDR for egress, not standard load balancer; route table is pre-provisioned on the cluster subnet
       loadBalancerSku: 'standard' // Standard SKU required for SLB and zone-aware configurations; no Basic SKU support in AKS
       loadBalancerProfile: null // Null when outboundType=userDefinedRouting; LB profile fields are only relevant for standard LB egress
-      serviceCidr: '172.16.0.0/16' // Must not overlap with podCidr, VNet subnets, or peer networks; size < /12 required
+      serviceCidr: '172.16.0.0/16' // Third distinct IP space (service CIDR); must not overlap with podCidr, VNet subnets, or peer networks; AKS requires a size smaller than /12
       dnsServiceIP: '172.16.0.10' // Falls within serviceCidr; last octet .10 avoids conflicts with dynamically assigned service IPs (.1-.9) and gateway addresses (.1)
     }
     aadProfile: {
