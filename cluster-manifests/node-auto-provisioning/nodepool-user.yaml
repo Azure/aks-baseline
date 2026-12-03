@@ -28,6 +28,13 @@ spec:
         group: karpenter.azure.com
         kind: AKSNodeClass
         name: user
+      # Taint keeps cluster-scoped system workloads (Flux, CoreDNS, gateway proxy) off NAP nodes.
+      # Only pods that explicitly tolerate this taint (user workloads) can schedule here.
+      # This is defense-in-depth on top of nodeSelector-based separation.
+      taints:
+        - key: workload
+          value: user
+          effect: NoSchedule
       # Replace nodes by age to pick up image updates and security patches over time.
       # Expiration is a forceful disruption method and is not rate-limited by PDBs.
       expireAfter: 30d

@@ -113,6 +113,13 @@ spec:
       # not by a static AKS node pool. NAP-provisioned nodes carry it automatically.
       nodeSelector:
         agentpool: npuser01
+      # Toleration for the workload=user:NoSchedule taint on NAP-provisioned nodes.
+      # System workloads (Flux, CoreDNS, gateway proxy) do NOT carry this toleration and therefore
+      # cannot schedule onto NAP nodes — they remain on the untainted system pool.
+      tolerations:
+        - key: workload
+          value: user
+          effect: NoSchedule
 ---
 # PDB is load-bearing for NAP disruption decisions (consolidation, drift replacement).
 # NAP honors PDBs during voluntary disruption but not during forceful expiration.
