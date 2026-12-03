@@ -844,9 +844,10 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
         upgradeSettings: {
           maxSurge: '33%'
         }
-        nodeTaints: [
-          'CriticalAddonsOnly=true:NoSchedule'
-        ]
+        // No CriticalAddonsOnly taint: system workloads (Flux controllers, CoreDNS, etc.) must be able to
+        // schedule onto this pool. With user capacity provisioned by NAP, this is the only stable home for
+        // cluster-scoped system components — NAP nodes are churning, consolidatable, and expire by age.
+        nodeTaints: []
       }
       // No pre-sized user node pools. User workload capacity is provisioned on demand by node auto-provisioning (NAP)
       // from Karpenter NodePool/AKSNodeClass resources in cluster-manifests/, driven by pod requests and limits.
@@ -1009,8 +1010,13 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
       }
     }
     disableLocalAccounts: true
-    nodeAutoProvisioningProfile: {
-      enabled: true // Node auto-provisioning (NAP): provisions user nodes from pod requirements via Karpenter running in the managed control plane.
+    // Node provisioning mode: Auto enables node auto-provisioning (NAP), which runs Karpenter in the
+    // managed control plane and provisions user nodes from pod requirements.
+    // defaultNodePools: None suppresses the auto-created 'default' and 'system-surge' Karpenter NodePools;
+    // we define our own governed NodePool via Flux (cluster-manifests/node-auto-provisioning/).
+    nodeProvisioningProfile: {
+      mode: 'Auto'
+      defaultNodePools: 'None'
     }
     securityProfile: {
       workloadIdentity: {
