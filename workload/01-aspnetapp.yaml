@@ -123,9 +123,10 @@ spec:
           effect: NoSchedule
 ---
 # PDB is load-bearing for NAP disruption decisions (consolidation, drift replacement).
-# NAP honors PDBs during voluntary disruption but not during forceful expiration.
-# minAvailable: 1 with replicas: 2 allows at least one voluntary eviction so node drains
-# aren't blocked, while still requiring one available replica at all times.
+# Expiration bypasses NodePool disruption budgets, but draining an expired node still honors this PDB;
+# without a terminationGracePeriod on the NodePool, a blocking budget can leave an expired node
+# draining indefinitely. minAvailable: 1 with replicas: 2 allows at least one voluntary eviction so
+# node drains aren't blocked, while still requiring one available replica at all times.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:

@@ -13,7 +13,9 @@ metadata:
 spec:
   # Disruption policy: controls when NAP consolidates underutilized nodes, replaces drifted nodes,
   # or expires nodes by age. Voluntary disruption decisions (consolidation, drift) honor pod disruption
-  # budgets, which makes PDBs load-bearing for this pool. Expiration is forceful and not bounded by PDBs.
+  # budgets, which makes PDBs load-bearing for this pool. Expiration bypasses NodePool disruption budgets,
+  # but draining an expired node still honors PDBs — without a terminationGracePeriod, a blocking PDB can
+  # leave an expired node draining indefinitely.
   disruption:
     consolidationPolicy: WhenEmptyOrUnderutilized
     consolidateAfter: 10m # Calibrate against actual traffic patterns; too-aggressive consolidation churns nodes without reducing cost.
@@ -37,7 +39,8 @@ spec:
           value: user
           effect: NoSchedule
       # Replace nodes by age to pick up image updates and security patches over time.
-      # Expiration is a forceful disruption method and is not rate-limited by PDBs.
+      # Expiration bypasses NodePool disruption budgets, but the drain still honors PDBs;
+      # a blocking PDB without terminationGracePeriod can delay node removal indefinitely.
       # Format: only s|m|h or Never (no 'd' suffix). 720h = 30 days.
       expireAfter: 720h
       # Requirements constrain the parameters of provisioned nodes.

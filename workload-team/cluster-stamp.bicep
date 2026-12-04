@@ -941,10 +941,13 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
     //   Surge requires quota and subnet IP headroom per batch; 33% is the recommended starting point.
     // - For NAP-provisioned user nodes, image updates run through NAP's own model rather than the NodeImage
     //   channel: when a new image is available, NAP marks existing nodes as drifted and replaces them over time,
-    //   governed by the same disruption budgets as routine churn. The maintenance window below controls when NAP
-    //   picks up a new image but does not guarantee replacement happens inside it. By default NAP picks up the
-    //   latest image automatically, forcing pickup once a node's image is older than 90 days regardless of the
-    //   window. An explicit weekly window (>= 4h) keeps image pickup predictable.
+    //   governed by the same disruption budgets as routine churn. Expiration (node age) bypasses NodePool
+    //   disruption budgets, but draining an expired node still honors pod disruption budgets — without a
+    //   terminationGracePeriod on the NodePool, a blocking PDB can leave an expired node draining indefinitely.
+    //   The maintenance window below controls when NAP picks up a new image but does not guarantee replacement
+    //   happens inside it. By default NAP picks up the latest image automatically, forcing pickup once a node's
+    //   image is older than 90 days regardless of the window. An explicit weekly window (>= 4h) keeps image
+    //   pickup predictable.
     autoUpgradeProfile: {
       nodeOSUpgradeChannel: 'NodeImage' // Governs the fixed-size system pool; NAP user nodes follow NAP's continuous replacement model.
       upgradeChannel: 'none'
