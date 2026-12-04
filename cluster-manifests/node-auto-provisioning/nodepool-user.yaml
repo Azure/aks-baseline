@@ -57,7 +57,10 @@ spec:
         - key: karpenter.azure.com/sku-family
           operator: In
           values: [D]
+        - key: karpenter.azure.com/sku-storage-ephemeralos-maxsize
+          operator: Gt
+          values: ["119"]
   # Per-pool resource limits: caps total provisioned capacity for this pool.
-  # Set cpu to 0 to allow unlimited provisioning (not recommended for a baseline).
+  # Omit the cpu limit to allow provisioning up to available Azure quota (not recommended for a baseline).
   limits:
     cpu: 40
