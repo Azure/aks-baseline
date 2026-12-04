@@ -34,21 +34,6 @@ GitOps allows a team to author Kubernetes manifest files, persist them in their 
 
    > For NAP-provisioned user nodes, image updates run through NAP's own model rather than the `NodeImage` channel: when a new image is available, NAP marks existing nodes as drifted and replaces them over time, governed by disruption budgets. The weekly maintenance window (Tuesday 9PM) controls when NAP picks up a new image but doesn't guarantee replacement happens inside it. By default NAP forces pickup once a node's image is older than 90 days regardless of the window.
 
-1. Validate node auto-provisioning (NAP) is active and Karpenter NodePools are reconciled.
-
-   ```bash
-   # Confirm NAP CRDs are present
-   kubectl get crds | grep -E 'karpenter|aksnodeclass'
-
-   # Confirm the user NodePool is active and provisioning nodes as needed
-   kubectl get nodepools.karpenter.sh
-
-   # Check for any pending or failed node claims (should be empty on a healthy cluster)
-   kubectl get nodeclaims.karpenter.sh
-   ```
-
-   > NAP provisions user nodes on demand from pod requirements. On a freshly bootstrapped cluster with no pending pods, you may see zero NodeClaims — this is expected. Nodes appear as pods are scheduled.
-
 1. Open the tunnel to your AKS Cluster.
 
    > In the [Microsoft Entra ID Integration](03-microsoft-entra-id.md) step, we placed our cluster under Microsoft Entra group-backed RBAC. This is the first time we are seeing this configuration being used. The `az aks get-credentials` or the `az aks bastion` commands fetch a `kubeconfig` containing references to the AKS cluster you have created earlier so that you can issue commands against it. Even when you have enabled Microsoft Entra ID integration with your AKS cluster, an Azure user has sufficient permissions on the cluster resource can still access your AKS cluster by adding the `--admin` switch to either command. Using this switch *bypasses* Microsoft Entra ID and uses client certificate authentication instead; that isn't what we want to happen. So in order to prevent that practice, local account access such as `clusterAdmin` or `clusterMonitoringUser`) is expressly disabled.
@@ -71,6 +56,21 @@ GitOps allows a team to author Kubernetes manifest files, persist them in their 
    ```
 
    Once the authentication process completes successfully, some new items will be added to your `kubeconfig` file such as an `access-token` with an expiration period. For more information on how this process works in Kubernetes refer to the [related documentation](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#openid-connect-tokens).
+
+1. Validate node auto-provisioning (NAP) is active and Karpenter NodePools are reconciled.
+
+   ```bash
+   # Confirm NAP CRDs are present
+   kubectl get crds | grep -E 'karpenter|aksnodeclass'
+
+   # Confirm the user NodePool is active and provisioning nodes as needed
+   kubectl get nodepools.karpenter.sh
+
+   # Check for any pending or failed node claims (should be empty on a healthy cluster)
+   kubectl get nodeclaims.karpenter.sh
+   ```
+
+   > NAP provisions user nodes on demand from pod requirements. On a freshly bootstrapped cluster with no pending pods, you may see zero NodeClaims — this is expected. Nodes appear as pods are scheduled.
 
 1. Validate your cluster is bootstrapped. The Flux extension for AKS has already run the bootstrapping process. Among other things, it's created the workload's namespace named `a0008`:
 
