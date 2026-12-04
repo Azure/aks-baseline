@@ -815,6 +815,12 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
   properties: {
     kubernetesVersion: kubernetesVersion
     dnsPrefix: uniqueString(subscription().subscriptionId, resourceGroup().id, clusterName)
+    // Node scaling model:
+    // - System node pool (npsystem): fixed-size, no autoscaling. A predictable platform floor keeps IP planning,
+    //   policy limits, and continuity controls stable. NAP mode=Auto requires all agent pools to have
+    //   enableAutoScaling=false; the cluster autoscaler is not available when NAP is enabled.
+    // - User workloads: provisioned on demand by node auto-provisioning (NAP) from actual pod requirements,
+    //   via Karpenter NodePool/AKSNodeClass resources in cluster-manifests/.
     agentPoolProfiles: [
       {
         name: 'npsystem'
@@ -824,10 +830,8 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
         osDiskType: 'Ephemeral'
         osType: 'Linux'
         osSKU: 'AzureLinux' // Specify the `AzureLinux` OS SKU without a version suffix. AKS resolves an unsuffixed OS SKU to the most recent validated Azure Linux version for your cluster's Kubernetes version, so a major operating system upgrade arrives with your Kubernetes upgrade and requires no separate migration.
-        minCount: 3
-        maxCount: 4
         vnetSubnetID: targetVirtualNetwork::snetClusterNodes.id
-        enableAutoScaling: true
+        enableAutoScaling: false
         enableFIPS: false
         enableEncryptionAtHost: false
         type: 'VirtualMachineScaleSets'
@@ -841,36 +845,13 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
         upgradeSettings: {
           maxSurge: '33%'
         }
-        nodeTaints: [
-          'CriticalAddonsOnly=true:NoSchedule'
-        ]
+        // No CriticalAddonsOnly taint: system workloads (Flux controllers, CoreDNS, etc.) must be able to
+        // schedule onto this pool. With user capacity provisioned by NAP, this is the only stable home for
+        // cluster-scoped system components — NAP nodes are churning, consolidatable, and expire by age.
+        nodeTaints: []
       }
-      {
-        name: 'npuser01'
-        count: 2
-        vmSize: 'Standard_D4d_v5'
-        osDiskSizeGB: 120
-        osDiskType: 'Ephemeral'
-        osType: 'Linux'
-        osSKU: 'AzureLinux'
-        minCount: 2
-        maxCount: 5
-        vnetSubnetID: targetVirtualNetwork::snetClusterNodes.id
-        enableAutoScaling: true
-        enableFIPS: false
-        enableEncryptionAtHost: false
-        type: 'VirtualMachineScaleSets'
-        mode: 'User'
-        scaleSetPriority: 'Regular'
-        scaleSetEvictionPolicy: 'Delete'
-        orchestratorVersion: kubernetesVersion
-        enableNodePublicIP: false
-        maxPods: 30
-        availabilityZones: ['auto']
-        upgradeSettings: {
-          maxSurge: '33%'
-        }
-      }
+      // No pre-sized user node pools. User workload capacity is provisioned on demand by node auto-provisioning (NAP)
+      // from Karpenter NodePool/AKSNodeClass resources in cluster-manifests/, driven by pod requests and limits.
     ]
     servicePrincipalProfile: {
       clientId: 'msi'
@@ -914,15 +895,25 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
     }
     nodeResourceGroup: nodeResourceGroup.name
     enableRBAC: true
+    // Three distinct IP spaces in this architecture:
+    // 1. VNet/subnet space (spoke VNets): node IPs, API server private endpoint, private links.
+    // 2. Pod CIDR: pod IPs via Azure CNI Overlay; each node gets a /24 of this space.
+    // 3. Service CIDR: ClusterIP service addresses and the DNS service IP.
+    //
+    // NAP churn planning: with node auto-provisioning, user nodes turn over continuously (provisioning,
+    // consolidation, drift replacement). Replacement nodes exist alongside drained nodes during disruptions,
+    // so size pod and subnet address space for the PEAK concurrent node count, not the steady-state one.
+    // The system pool uses surge-based upgrades (no-surge is not supported on system pools), so its subnet
+    // must also carry surge headroom: with a 3-node minimum, reserve at least one extra IP per upgrade batch.
     networkProfile: {
       networkPlugin: 'azure' // Azure CNI for native pod IP address management
       networkPluginMode: 'overlay' // Overlay mode , pods get IPs from the PodCIDR, not subnet; enables full subnet utilization for node pools
-      podCidr: '192.168.0.0/16' // Must not overlap with VNet subnets or peer network ranges
+      podCidr: '192.168.0.0/16' // Must not overlap with VNet subnets or peer network ranges; a /16 yields ~250 node /24s, sized for peak concurrent nodes including temporary replacement nodes
       networkPolicy: 'azure' // Azure Network Policies (not Calico or upstream Kubernetes built-in)
       outboundType: 'userDefinedRouting' // NAT gateway via UDR for egress, not standard load balancer; route table is pre-provisioned on the cluster subnet
       loadBalancerSku: 'standard' // Standard SKU required for SLB and zone-aware configurations; no Basic SKU support in AKS
       loadBalancerProfile: null // Null when outboundType=userDefinedRouting; LB profile fields are only relevant for standard LB egress
-      serviceCidr: '172.16.0.0/16' // Must not overlap with podCidr, VNet subnets, or peer networks; size < /12 required
+      serviceCidr: '172.16.0.0/16' // Third distinct IP space (service CIDR); must not overlap with podCidr, VNet subnets, or peer networks; AKS requires a size smaller than /12
       dnsServiceIP: '172.16.0.10' // Falls within serviceCidr; last octet .10 avoids conflicts with dynamically assigned service IPs (.1-.9) and gateway addresses (.1)
     }
     aadProfile: {
@@ -931,25 +922,8 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
       adminGroupObjectIDs: ((!isUsingAzureRBACasKubernetesRBAC) ? array(clusterAdminMicrosoftEntraGroupObjectId) : [])
       tenantID: k8sControlPlaneAuthorizationTenantId
     }
-    autoScalerProfile: {
-      'balance-similar-node-groups': 'false'
-      expander: 'random'
-      'max-empty-bulk-delete': '10'
-      'max-graceful-termination-sec': '600'
-      'max-node-provision-time': '15m'
-      'max-total-unready-percentage': '45' // 3-node min cluster: ~2 nodes could be unready before scale-out triggers. During rolling upgrades with maxSurge='33%', this compounds the capacity gap. A lower threshold (e.g., 33%) would trigger scale-out sooner to refill lost capacity during rolling upgrades, at the cost of extra node provisioning and spend while nodes sit idle between upgrade batches.
-      'new-pod-scale-up-delay': '0s'
-      'ok-total-unready-count': '3'
-      'scale-down-delay-after-add': '10m'
-      'scale-down-delay-after-delete': '20s'
-      'scale-down-delay-after-failure': '3m'
-      'scale-down-unneeded-time': '10m'
-      'scale-down-unready-time': '20m'
-      'scale-down-utilization-threshold': '0.5'
-      'scan-interval': '10s'
-      'skip-nodes-with-local-storage': 'true'
-      'skip-nodes-with-system-pods': 'true'
-    }
+    // No autoScalerProfile: the cluster autoscaler is not available when nodeProvisioningProfile.mode is 'Auto'.
+    // All scaling (user workloads) is handled by NAP. The system pool is fixed-size.
     apiServerAccessProfile: {
       authorizedIPRanges: clusterAuthorizedIPRanges // IP authorized ranges can't be applied to the private API server endpoint, they only apply to the public API server.
       enablePrivateClusterPublicFQDN: false
@@ -962,8 +936,20 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
     podIdentityProfile: {
       enabled: false // Using Microsoft Entra Workload IDs for pod identities.
     }
+    // Upgrade model under NAP:
+    // - Cluster version upgrades stay manual (upgradeChannel: none) and use surge-based node pool upgrades.
+    //   Surge requires quota and subnet IP headroom per batch; 33% is the recommended starting point.
+    // - For NAP-provisioned user nodes, image updates run through NAP's own model rather than the NodeImage
+    //   channel: when a new image is available, NAP marks existing nodes as drifted and replaces them over time,
+    //   governed by the same disruption budgets as routine churn. Expiration (node age) bypasses NodePool
+    //   disruption budgets, but draining an expired node still honors pod disruption budgets — without a
+    //   terminationGracePeriod on the NodePool, a blocking PDB can leave an expired node draining indefinitely.
+    //   The maintenance window below controls when NAP picks up a new image but does not guarantee replacement
+    //   happens inside it. By default NAP picks up the latest image automatically, forcing pickup once a node's
+    //   image is older than 90 days regardless of the window. An explicit weekly window (>= 4h) keeps image
+    //   pickup predictable.
     autoUpgradeProfile: {
-      nodeOSUpgradeChannel: 'NodeImage'
+      nodeOSUpgradeChannel: 'NodeImage' // Governs the fixed-size system pool; NAP user nodes follow NAP's continuous replacement model.
       upgradeChannel: 'none'
     }
     azureMonitorProfile: {
@@ -1010,6 +996,14 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
       }
     }
     disableLocalAccounts: true
+    // Node provisioning mode: Auto enables node auto-provisioning (NAP), which runs Karpenter in the
+    // managed control plane and provisions user nodes from pod requirements.
+    // defaultNodePools: None suppresses the auto-created 'default' and 'system-surge' Karpenter NodePools;
+    // we define our own governed NodePool via Flux (cluster-manifests/node-auto-provisioning/).
+    nodeProvisioningProfile: {
+      mode: 'Auto'
+      defaultNodePools: 'None'
+    }
     securityProfile: {
       workloadIdentity: {
         enabled: true
@@ -1082,6 +1076,8 @@ resource mc 'Microsoft.ContainerService/managedClusters@2026-06-01' = {
   ]
 
   #disable-next-line BCP081
+  // Weekly maintenance window (>= 4h) that controls when NAP picks up a new node image.
+  // Replacement of drifted nodes is still governed by disruption budgets and may extend beyond the window.
   resource os_maintenanceConfigurations 'maintenanceConfigurations' = {
     name: 'aksManagedNodeOSUpgradeSchedule'
     properties: {
@@ -1161,7 +1157,7 @@ resource mc_diagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01
     workspaceId: la.id
     logs: [
       {
-        category: 'cluster-autoscaler'
+        category: 'karpenter-events' // Observability into NAP provisioning and disruption operations; the primary scaling mechanism for this cluster.
         enabled: true
       }
       {

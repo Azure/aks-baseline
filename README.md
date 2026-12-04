@@ -25,7 +25,7 @@ Finally, this implementation uses the [ASP.NET Core Docker sample web app](https
 #### Azure platform
 
 - AKS v1.37
-  - System and user [node pool separation](https://learn.microsoft.com/azure/aks/use-system-pools)
+  - Fixed-size system node pool; user workloads provisioned on demand by [node auto-provisioning (NAP)](https://learn.microsoft.com/azure/aks/node-auto-provisioning)
   - [AKS-managed Microsoft Entra ID integration](https://learn.microsoft.com/azure/aks/managed-aad)
   - Microsoft Entra ID-backed Kubernetes RBAC (*local user accounts disabled*)
   - Managed identities
