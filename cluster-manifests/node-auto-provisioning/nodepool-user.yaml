@@ -1,0 +1,69 @@
+#  ------------------------------------------------------------
+#   Copyright (c) Microsoft Corporation.  All rights reserved.
+#   Licensed under the MIT License (MIT). See License.txt in the repo root #  for license information.
+#  ------------------------------------------------------------
+
+# Karpenter NodePool for user workloads, provisioned on demand by node auto-provisioning (NAP).
+# Pod requests and limits are the architectural input that drives node procurement:
+# NAP provisions nodes from actual pending pod requirements rather than pre-sized pools.
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: user
+spec:
+  # Disruption policy: controls when NAP consolidates underutilized nodes, replaces drifted nodes,
+  # or expires nodes by age. Voluntary disruption decisions (consolidation, drift) honor pod disruption
+  # budgets, which makes PDBs load-bearing for this pool. Expiration bypasses NodePool disruption budgets,
+  # but draining an expired node still honors PDBs — without a terminationGracePeriod, a blocking PDB can
+  # leave an expired node draining indefinitely.
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 10m # Calibrate against actual traffic patterns; too-aggressive consolidation churns nodes without reducing cost.
+  template:
+    metadata:
+      # Labels applied to every NAP-provisioned node in this pool.
+      # Note: the 'agentpool' label is restricted by the AKS Karpenter CRD (auto-applied to VMSS pools),
+      # so a custom label is used for workload selection instead.
+      labels:
+        pool: user
+    spec:
+      nodeClassRef:
+        group: karpenter.azure.com
+        kind: AKSNodeClass
+        name: user
+      # Taint keeps cluster-scoped system workloads (Flux, CoreDNS, gateway proxy) off NAP nodes.
+      # Only pods that explicitly tolerate this taint (user workloads) can schedule here.
+      # This is defense-in-depth on top of nodeSelector-based separation.
+      taints:
+        - key: workload
+          value: user
+          effect: NoSchedule
+      # Replace nodes by age to pick up image updates and security patches over time.
+      # Expiration bypasses NodePool disruption budgets, but the drain still honors PDBs;
+      # a blocking PDB without terminationGracePeriod can delay node removal indefinitely.
+      # Format: only s|m|h or Never (no 'd' suffix). 720h = 30 days.
+      expireAfter: 720h
+      # Requirements constrain the parameters of provisioned nodes.
+      # Combined with pod.spec.affinity.nodeAffinity rules at scheduling time.
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: [amd64]
+        - key: kubernetes.io/os
+          operator: In
+          values: [linux]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: [on-demand]
+        # Constrain provisioning to D-series instance families (matches the former npuser01 Standard_D4d_v5).
+        # Unconstrained provisioning is flexible but harder to govern and cost-predict.
+        - key: karpenter.azure.com/sku-family
+          operator: In
+          values: [D]
+        - key: karpenter.azure.com/sku-storage-ephemeralos-maxsize
+          operator: Gt
+          values: ["119"]
+  # Per-pool resource limits: caps total provisioned capacity for this pool.
+  # Omit the cpu limit to allow provisioning up to available Azure quota (not recommended for a baseline).
+  limits:
+    cpu: 40

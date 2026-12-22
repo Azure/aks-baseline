@@ -1,3 +1,10 @@
+// NAP policy alignment note:
+// This cluster uses node auto-provisioning (NAP) for user workloads. Kubernetes labels and taints applied to
+// NAP-provisioned nodes come from the Karpenter NodePool template (cluster-manifests/node-auto-provisioning/nodepool-user.yaml),
+// while Azure resource tags come from the AKSNodeClass (cluster-manifests/node-auto-provisioning/aksnodeclass-user.yaml).
+// Any policy that matches on node labels, taints, or Azure tags must use the selectors defined in those resources.
+// A policy written for static pools may silently deny or fail to match NAP-provisioned nodes if the selectors differ.
+
 @description('Name of the AKS cluster.')
 param clusterName string
 
