@@ -70,7 +70,7 @@ GitOps allows a team to author Kubernetes manifest files, persist them in their 
    kubectl get nodeclaims.karpenter.sh
    ```
 
-   > NAP provisions user nodes on demand from pod requirements. On a freshly bootstrapped cluster with no pending pods, you may see zero NodeClaims — this is expected. Nodes appear as pods are scheduled.
+   > A **NodeClaim** is the Karpenter custom resource representing a single provisioned node. It's the record that "this pod requirement resulted in this node being created." NAP provisions user nodes on demand from pod requirements. On a freshly bootstrapped cluster with no pending pods, you may see zero NodeClaims, which is expected. Nodes appear as pods are scheduled.
 
 1. Validate your cluster is bootstrapped. The Flux extension for AKS has already run the bootstrapping process. Among other things, it's created the workload's namespace named `a0008`:
 
